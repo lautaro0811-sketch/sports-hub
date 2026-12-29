@@ -15,10 +15,15 @@ module Admin
 
     def create
       attrs = user_params.to_h
-      if attrs.key?("role") && !valid_role_value?(attrs["role"])
-        @user = User.new(attrs.except("role"))
-        @user.errors.add(:role, "no es un rol válido. Valores permitidos: #{User.roles.keys.join(', ')}.")
-        return render :new, status: :unprocessable_entity
+      raw_role = params.dig(:user, :role)
+      if raw_role.present?
+        if valid_role_value?(raw_role)
+          attrs["role"] = raw_role.to_s
+        else
+          @user = User.new(attrs)
+          @user.errors.add(:role, "no es un rol válido. Valores permitidos: #{User.roles.keys.join(', ')}.")
+          return render :new, status: :unprocessable_entity
+        end
       end
 
       @user = User.new(attrs)
@@ -38,9 +43,13 @@ module Admin
       attrs.delete("password") if attrs["password"].blank?
       attrs.delete("password_confirmation") if attrs["password_confirmation"].blank?
 
-      if attrs.key?("role") && !valid_role_value?(attrs["role"])
-        @user.errors.add(:role, "no es un rol válido. Valores permitidos: #{User.roles.keys.join(', ')}.")
-        return render :edit, status: :unprocessable_entity
+      raw_role = params.dig(:user, :role)
+      if raw_role.present?
+        unless valid_role_value?(raw_role)
+          @user.errors.add(:role, "no es un rol válido. Valores permitidos: #{User.roles.keys.join(', ')}.")
+          return render :edit, status: :unprocessable_entity
+        end
+        attrs["role"] = raw_role.to_s
       end
 
       attrs["sports_complex_id"] = nil unless attrs["role"].to_s == "reception" || (attrs["role"].blank? && @user.reception?)
@@ -86,7 +95,7 @@ module Admin
     end
 
     def user_params
-      params.require(:user).permit(:name, :email, :phone, :role, :sports_complex_id, :password, :password_confirmation)
+      params.require(:user).permit(:name, :email, :phone, :sports_complex_id, :password, :password_confirmation)
     end
   end
 end

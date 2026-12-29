@@ -13,7 +13,7 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
             "http://localhost:4173", "http://127.0.0.1:4173",
             "https://sports-hub-frontend-woad.vercel.app",
             /\Ahttps:\/\/sports-hub-frontend.*\.vercel\.app\z/,
-            *(ENV["FRONTEND_URL"].present? ? [ENV["FRONTEND_URL"]] : [])
+            *(ENV["FRONTEND_URL"].present? ? [ ENV["FRONTEND_URL"] ] : [])
 
     resource "/api/*",
              headers: :any,
