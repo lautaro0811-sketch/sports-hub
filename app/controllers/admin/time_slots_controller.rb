@@ -1,5 +1,6 @@
 module Admin
   class TimeSlotsController < BaseController
+    skip_before_action :require_admin!, only: :index
     before_action :set_court
 
     def index
@@ -119,7 +120,10 @@ module Admin
     private
 
     def set_court
-      @court = Court.includes(:sports_complex, :sport, :pricing_scheme).find(params[:court_id])
+      @court = scoped_courts.includes(:sports_complex, :sport, :pricing_scheme).find_by(id: params[:court_id])
+      return if @court.present?
+
+      render_not_found("Cancha no encontrada.")
     end
 
     def time_slot_params

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
   <head>
-    <title>SportsHub - Admin</title>
+    <title>SportsHub - <%= current_user&.admin? ? "Admin" : "Recepción" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
@@ -11,17 +11,35 @@
   <body>
     <header class="admin-navbar">
       <div class="admin-nav-links">
-        <%= link_to "SportsHub Admin", admin_root_path, class: "admin-nav-brand" %>
+        <%= link_to(current_user&.admin? ? "SportsHub Admin" : "SportsHub Recepción", admin_root_path, class: "admin-nav-brand") %>
         <%= link_to "Dashboard", admin_root_path, class: "admin-nav-link #{'active' if controller_name == 'dashboard'}" %>
-        <%= link_to "Complejos", admin_sports_complexes_path, class: "admin-nav-link #{'active' if controller_name == 'sports_complexes'}" %>
-        <%= link_to "Canchas", admin_courts_path, class: "admin-nav-link #{'active' if controller_name == 'courts'}" %>
-        <%= link_to "Esquemas Tarifarios", admin_pricing_schemes_path, class: "admin-nav-link #{'active' if controller_name.in?(%w[pricing_schemes pricing_rules])}" %>
+        <% if current_user&.admin? %>
+          <%= link_to "Complejos", admin_sports_complexes_path, class: "admin-nav-link #{'active' if controller_name == 'sports_complexes'}" %>
+        <% end %>
+        <%= link_to "Canchas", admin_courts_path, class: "admin-nav-link #{'active' if controller_name.in?(%w[courts time_slots])}" %>
+        <% if current_user&.admin? %>
+          <%= link_to "Esquemas Tarifarios", admin_pricing_schemes_path, class: "admin-nav-link #{'active' if controller_name.in?(%w[pricing_schemes pricing_rules])}" %>
+        <% end %>
         <%= link_to "Reservas", admin_reservations_path, class: "admin-nav-link #{'active' if controller_name == 'reservations'}" %>
+        <% if current_user&.admin? %>
+          <%= link_to "Usuarios", admin_users_path, class: "admin-nav-link #{'active' if controller_name == 'users'}" %>
+        <% end %>
       </div>
-      <div class="admin-nav-user">
-        <span>Hola, <strong><%= current_user.name %></strong></span>
-        <%= button_to "Cerrar sesión", logout_path, method: :delete, class: "btn-outline-danger" %>
-      </div>
+      <% if current_user %>
+        <div class="admin-nav-user">
+          <span>
+            Hola, <strong><%= current_user.name %></strong>
+            <% if current_user.admin? %>
+              <span class="badge badge-secondary" style="margin-left: 0.35rem;">Admin</span>
+            <% elsif current_user.reception? %>
+              <span class="badge badge-info" style="margin-left: 0.35rem;">
+                Recepción<%= " · #{current_user.sports_complex.name}" if current_user.sports_complex.present? %>
+              </span>
+            <% end %>
+          </span>
+          <%= button_to "Cerrar sesión", logout_path, method: :delete, class: "btn-outline-danger" %>
+        </div>
+      <% end %>
     </header>
 
     <main class="admin-container">

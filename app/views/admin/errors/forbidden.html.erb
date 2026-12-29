@@ -1,0 +1,13 @@
+<div class="admin-card" style="max-width: 560px; margin: 3rem auto; text-align: center;">
+  <h1 class="page-title" style="color: #b91c1c;">403 — Acceso denegado</h1>
+  <p class="page-subtitle" style="margin-top: 0.75rem;">
+    <%= @forbidden_message.presence || "No tenés permisos para acceder a esta sección." %>
+  </p>
+  <div style="margin-top: 1.5rem;">
+    <% if current_user&.staff? %>
+      <%= link_to "Volver al Dashboard", admin_root_path, class: "btn btn-primary" %>
+    <% else %>
+      <%= link_to "Volver al inicio de sesión", login_path, class: "btn btn-secondary" %>
+    <% end %>
+  </div>
+</div>

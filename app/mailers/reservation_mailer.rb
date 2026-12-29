@@ -4,6 +4,8 @@ class ReservationMailer < ApplicationMailer
   def confirmation_email(reservation)
     @reservation = reservation
     @user = reservation.user
+    return if @user.blank?
+
     @court = reservation.court
     @complex = @court.sports_complex
 
@@ -13,6 +15,8 @@ class ReservationMailer < ApplicationMailer
   def cancellation_email(reservation)
     @reservation = reservation
     @user = reservation.user
+    return if @user.blank?
+
     @court = reservation.court
     @complex = @court.sports_complex
 

@@ -1,9 +1,11 @@
 module Admin
   class DashboardController < BaseController
+    skip_before_action :require_admin!, only: :index
+
     CourtStatus = Struct.new(:court, :status, :next_reservation, keyword_init: true)
 
     def index
-      @selected_date = params[:date].presence ? Date.parse(params[:date]) : Date.current
+      @selected_date = parse_selected_date(params[:date])
       today = @selected_date
 
       if @selected_date == Date.current
@@ -14,8 +16,10 @@ module Admin
         now_time = "00:00:00"
       end
 
-      @sports_complexes = SportsComplex.order(:name)
-      @selected_complex_id = params[:complex_id].presence
+      @selected_complex_id = resolve_complex_filter!(params[:complex_id])
+      return if performed?
+
+      @sports_complexes = scoped_sports_complexes
       @selected_complex = @sports_complexes.find { |sc| sc.id.to_s == @selected_complex_id.to_s } if @selected_complex_id
 
       @status_filter = params[:status_filter] || "Todos"
@@ -31,7 +35,7 @@ module Admin
       # Canchas activas en este momento (obtenidas en 1 query reutilizable)
       current_court_ids = today_scope.in_progress_at(now_time).pluck(:court_id)
       @current_active_courts = current_court_ids.uniq.size
-      @total_courts = Court.where(is_active: true).by_sports_complex(@selected_complex_id).count
+      @total_courts = scoped_courts.where(is_active: true).by_sports_complex(@selected_complex_id).count
 
       # Cancelaciones de hoy
       @today_cancellations = base.for_date(today).where(status: :cancelled).count
@@ -71,8 +75,17 @@ module Admin
 
     private
 
+    def parse_selected_date(raw_date)
+      return Date.current if raw_date.blank?
+
+      Date.parse(raw_date.to_s)
+    rescue Date::Error
+      flash.now[:alert] = "Fecha inválida. Se muestra la fecha actual."
+      Date.current
+    end
+
     def base_reservations_scope
-      @selected_complex_id.present? ? Reservation.by_sports_complex(@selected_complex_id) : Reservation.all
+      @selected_complex_id.present? ? scoped_reservations.by_sports_complex(@selected_complex_id) : scoped_reservations
     end
 
     def calculate_minutes_until(reservation)
@@ -82,7 +95,7 @@ module Admin
     end
 
     def build_court_statuses(today, now_time, current_court_ids)
-      active_courts = Court.where(is_active: true)
+      active_courts = scoped_courts.where(is_active: true)
         .by_sports_complex(@selected_complex_id)
         .includes(:sport, :sports_complex)
         .order(:name)
@@ -131,6 +144,7 @@ module Admin
       case @status_filter
       when "Ocupados"
         @daily_schedule = scope
+          .where.not(status: :cancelled)
           .where("reservations.status = :confirmed OR reservations.payment_status = :paid",
                  confirmed: Reservation.statuses[:confirmed],
                  paid: Reservation.payment_statuses[:paid])
@@ -141,7 +155,7 @@ module Admin
           @daily_schedule = scope.includes(:user, court: [ :sport, :sports_complex ]).order("reservations.start_time ASC").to_a
         else
           @daily_schedule = []
-          courts = Court.where(is_active: true).by_sports_complex(@selected_complex_id).includes(:sport, :sports_complex, :time_slots)
+          courts = scoped_courts.where(is_active: true).by_sports_complex(@selected_complex_id).includes(:sport, :sports_complex, :time_slots)
           reservations_by_court = scope.includes(:user, court: [ :sport, :sports_complex ]).group_by(&:court_id)
 
           if @status_filter == "Todos"

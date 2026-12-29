@@ -183,6 +183,17 @@ complejo_loshornos = SportsComplex.find_or_create_by!(name: "Sporting Club Los H
 end
 puts "   ✓ Complejos deportivos creados: #{SportsComplex.count}"
 
+puts "\n5b. Creando usuario de recepción asignado a #{complejo_central.name}..."
+recepcion_central = User.find_or_create_by!(email: "recepcion@sportshub.com") do |u|
+  u.name = "Recepción Central"
+  u.phone = "2214009999"
+  u.role = :reception
+  u.sports_complex = complejo_central
+  u.password = "recepcion123"
+  u.password_confirmation = "recepcion123"
+end
+puts "   ✓ Recepción creada: #{recepcion_central.email} (#{recepcion_central.sports_complex.name})"
+
 puts "\n6. Creando canchas..."
 # 16 Canchas: 5 Fútbol 5, 3 Fútbol 6, 2 Tenis, 2 Fútbol 7, 3 Pádel, 1 Básquet
 
@@ -528,7 +539,8 @@ puts "   • Básquet:  #{Court.joins(:sport).where(sports: { name: 'Básquet' }
 puts " - Franjas horarias:     #{TimeSlot.count}"
 puts " - Reservas de prueba:   #{Reservation.count} (Confirmadas: #{Reservation.confirmed.count}, Pendientes: #{Reservation.pending.count}, Canceladas: #{Reservation.cancelled.count})"
 puts "\n🔑 Credenciales de prueba:"
-puts " - Admin:   admin@sportshub.com / admin123"
+puts " - Admin:     admin@sportshub.com / admin123"
+puts " - Recepción: recepcion@sportshub.com / recepcion123 (#{complejo_central.name})"
 puts " - Clientes (password: cliente123 para todos):"
 puts "   • cliente@sportshub.com"
 puts "   • sofia.gomez@sportshub.com"

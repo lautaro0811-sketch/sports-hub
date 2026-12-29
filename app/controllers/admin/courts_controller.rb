@@ -1,16 +1,22 @@
 module Admin
   class CourtsController < BaseController
+    skip_before_action :require_admin!, only: :index
     before_action :set_court, only: [ :edit, :update, :destroy ]
 
     def index
-      @sports_complexes = SportsComplex.order(:name)
+      raw_complex_id = params[:sports_complex_id].presence || params[:complex_id].presence
+      @selected_complex_id = resolve_complex_filter!(raw_complex_id)
+      return if performed?
+
+      @sports_complexes = scoped_sports_complexes
       @sports = Sport.order(:name)
 
-      courts_scope = Court.includes(:sports_complex, :sport, :pricing_scheme)
-                          .search_by_name(params[:name])
-                          .by_sports_complex(params[:sports_complex_id].presence || params[:complex_id].presence)
-                          .by_sport(params[:sport_id])
-                          .order(:name)
+      courts_scope = scoped_courts
+                       .includes(:sports_complex, :sport, :pricing_scheme)
+                       .search_by_name(params[:name])
+                       .by_sports_complex(@selected_complex_id)
+                       .by_sport(params[:sport_id])
+                       .order(:name)
 
       @pagy, @courts = pagy(courts_scope, limit: 10)
     end
@@ -39,8 +45,11 @@ module Admin
     end
 
     def destroy
-      @court.destroy
-      redirect_to admin_courts_path, notice: "Cancha eliminada."
+      if @court.destroy
+        redirect_to admin_courts_path, notice: "Cancha eliminada."
+      else
+        redirect_to admin_courts_path, alert: @court.errors.full_messages.to_sentence.presence || "No se puede eliminar la cancha porque tiene reservas asociadas."
+      end
     end
 
     private

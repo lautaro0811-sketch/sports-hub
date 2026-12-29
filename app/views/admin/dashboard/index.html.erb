@@ -73,17 +73,19 @@
     
     <div style="display: flex; gap: 1.5rem; align-items: flex-start;">
       <div class="filter-fields-col">
-        <div class="filter-field-row">
-          <%= f.label :complex_id, "Complejo:" %>
-          <%= f.select :complex_id,
-              options_for_select(
-                [[t("dashboard.filter.all_complexes", default: "Todos los complejos"), ""]] + @sports_complexes.map { |sc| [sc.name, sc.id] },
-                @selected_complex_id
-              ),
-              {},
-              "aria-label": "Seleccionar complejo deportivo",
-              onchange: "this.form.requestSubmit()" %>
-        </div>
+        <% if current_user.admin? %>
+          <div class="filter-field-row">
+            <%= f.label :complex_id, "Complejo:" %>
+            <%= f.select :complex_id,
+                options_for_select(
+                  [[t("dashboard.filter.all_complexes", default: "Todos los complejos"), ""]] + @sports_complexes.map { |sc| [sc.name, sc.id] },
+                  @selected_complex_id
+                ),
+                {},
+                "aria-label": "Seleccionar complejo deportivo",
+                onchange: "this.form.requestSubmit()" %>
+          </div>
+        <% end %>
 
         <div class="filter-field-row">
           <label>Estado:</label>

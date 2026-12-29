@@ -1,0 +1,76 @@
+<div class="admin-header">
+  <div>
+    <h1>Reserva #<%= @reservation.id %></h1>
+    <p class="text-muted"><%= @reservation.court.sports_complex.name %> — <%= @reservation.court.name %></p>
+  </div>
+  <div class="actions">
+    <% unless @reservation.cancelled? %>
+      <%= link_to "Editar", edit_admin_reservation_path(@reservation), class: "btn btn-secondary" %>
+    <% end %>
+    <%= link_to "Volver", admin_reservations_path, class: "btn btn-outline-secondary" %>
+  </div>
+</div>
+
+<div class="card" style="padding: 1.25rem; margin-bottom: 1rem;">
+  <p><strong>Cliente:</strong> <%= @reservation.customer_name %></p>
+  <p><strong>Teléfono:</strong> <%= @reservation.customer_phone.presence || "—" %></p>
+  <p><strong>Fecha:</strong> <%= @reservation.reservation_date.strftime("%d/%m/%Y") %></p>
+  <p><strong>Horario:</strong> <%= @reservation.start_time&.strftime("%H:%M") %> - <%= @reservation.end_time&.strftime("%H:%M") %></p>
+  <p><strong>Estado:</strong> <%= @reservation.status %></p>
+  <p><strong>Pago:</strong> <%= @reservation.payment_status %></p>
+  <p><strong>Total:</strong> $<%= number_with_precision(@reservation.total_price, precision: 2) %></p>
+  <p><strong>Seña pagada:</strong> $<%= number_with_precision(@reservation.deposit_amount || 0, precision: 2) %></p>
+  <p><strong>Saldo pendiente:</strong> $<%= number_with_precision(@reservation.pending_balance, precision: 2) %></p>
+</div>
+
+<div class="card" style="padding: 1.25rem; margin-bottom: 1rem;">
+  <h3>Trazabilidad</h3>
+  <p><strong>Creada por:</strong> <%= @reservation.created_by_user&.name || "Sistema / Cliente" %> (<%= @reservation.created_at.strftime("%d/%m/%Y %H:%M") %>)</p>
+  <% if @reservation.updated_by_user.present? %>
+    <p><strong>Última modificación por:</strong> <%= @reservation.updated_by_user.name %> (<%= @reservation.updated_at.strftime("%d/%m/%Y %H:%M") %>)</p>
+  <% end %>
+  <% if @reservation.cancelled? %>
+    <p><strong>Cancelada por:</strong> <%= @reservation.cancelled_by_user&.name || "Sistema" %> (<%= @reservation.cancelled_at&.strftime("%d/%m/%Y %H:%M") %>)</p>
+    <% if @reservation.cancellation_reason.present? %>
+      <p><strong>Motivo:</strong> <%= @reservation.cancellation_reason %></p>
+    <% end %>
+  <% end %>
+</div>
+
+<% if @reservation.can_collect_remaining? %>
+  <div class="card" style="padding: 1.25rem; margin-bottom: 1rem;">
+    <h3>Cobrar saldo pendiente</h3>
+    <%= form_with url: collect_remaining_admin_reservation_path(@reservation), method: :patch, local: true do |f| %>
+      <div style="margin-bottom: 0.75rem;">
+        <%= label_tag :payment_method, "Medio de pago" %>
+        <%= select_tag :payment_method, options_for_select(Payment.method_options_for_select), class: "form-control" %>
+      </div>
+      <div style="margin-bottom: 0.75rem;">
+        <%= label_tag :notes, "Notas (opcional)" %>
+        <%= text_field_tag :notes, nil, class: "form-control" %>
+      </div>
+      <%= submit_tag "Registrar cobro", class: "btn btn-primary" %>
+    <% end %>
+  </div>
+<% end %>
+
+<% unless @reservation.cancelled? %>
+  <div class="card" style="padding: 1.25rem;">
+    <h3>Cancelar reserva</h3>
+    <%= form_with url: cancel_admin_reservation_path(@reservation), method: :patch, local: true do |f| %>
+      <div style="margin-bottom: 0.75rem;">
+        <%= label_tag :cancellation_reason, "Motivo (opcional)" %>
+        <%= text_field_tag :cancellation_reason, nil, class: "form-control" %>
+      </div>
+      <% if current_user&.admin? && !@reservation.can_be_cancelled? %>
+        <div style="margin-bottom: 0.75rem;">
+          <label>
+            <%= check_box_tag :override_deadline, "1", false %>
+            Forzar cancelación fuera del plazo de 24 horas
+          </label>
+        </div>
+      <% end %>
+      <%= submit_tag "Cancelar reserva", class: "btn btn-danger" %>
+    <% end %>
+  </div>
+<% end %>

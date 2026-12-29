@@ -1,6 +1,6 @@
 class SessionsController < ApplicationController
   def new
-    redirect_to admin_root_path if current_admin_user
+    redirect_to admin_root_path if current_staff_user
   end
 
   def create
@@ -13,8 +13,17 @@ class SessionsController < ApplicationController
     user = User.find_by("LOWER(email) = ?", email)
 
     if user&.authenticate(password)
-      session[:user_id] = user.id
-      handle_post_login_redirect(user)
+      if !user.active?
+        flash.now[:alert] = "Esta cuenta se encuentra desactivada. Contactá al administrador."
+        render :new, status: :forbidden
+      elsif user.staff?
+        reset_session
+        session[:user_id] = user.id
+        handle_post_login_redirect(user)
+      else
+        flash.now[:alert] = "Acceso denegado: este panel es exclusivo para personal del complejo."
+        render :new, status: :forbidden
+      end
     else
       flash.now[:alert] = "Credenciales inválidas"
       render :new, status: :unprocessable_entity
@@ -22,7 +31,7 @@ class SessionsController < ApplicationController
   end
 
   def destroy
-    session[:user_id] = nil
+    reset_session
     redirect_to login_path, notice: "Sesión cerrada correctamente."
   end
 
@@ -31,8 +40,10 @@ class SessionsController < ApplicationController
   def handle_post_login_redirect(user)
     if user.admin?
       redirect_to admin_root_path, notice: "Bienvenido al panel de administración, #{user.name}."
+    elsif user.reception?
+      redirect_to admin_root_path, notice: "Bienvenido al panel de recepción, #{user.name}."
     else
-      redirect_to login_path, notice: "Sesión iniciada correctamente, #{user.name}."
+      redirect_to login_path, alert: "Acceso denegado."
     end
   end
 end

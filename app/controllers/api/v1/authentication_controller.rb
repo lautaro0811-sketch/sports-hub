@@ -7,6 +7,10 @@ module Api
         user = User.find_by("LOWER(email) = ?", login_params[:email].to_s.strip.downcase)
 
         if user&.authenticate(login_params[:password].to_s)
+          unless user.active?
+            return render json: { error: "Esta cuenta se encuentra desactivada." }, status: :forbidden
+          end
+
           token = JsonWebToken.encode(user_id: user.id)
           render json: {
             token: token,

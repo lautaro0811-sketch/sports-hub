@@ -21,11 +21,11 @@
           <%= @next_shift.start_time.strftime("%H:%M") %> - <%= @next_shift.end_time.strftime("%H:%M") %> hs
         </div>
         <div class="dashboard-next-shift__client">
-          <strong><%= @next_shift.user.name %></strong>
-          <% if @next_shift.user.phone.present? %>
+          <strong><%= @next_shift.customer_name %></strong>
+          <% if @next_shift.customer_phone.present? %>
             <span class="dashboard-next-shift__phone">
               <%= dashboard_icon(:phone, classes: "phone-svg") %>
-              <%= @next_shift.user.phone %>
+              <%= @next_shift.customer_phone %>
             </span>
           <% end %>
         </div>

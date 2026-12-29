@@ -24,9 +24,16 @@ Rails.application.routes.draw do
         end
       end
     end
-    resources :reservations, only: %i[index show update] do
+    resources :reservations, only: %i[index show new create edit update] do
       member do
         patch :collect_remaining
+        patch :cancel
+      end
+    end
+    resources :users, only: %i[index new create edit update] do
+      member do
+        patch :deactivate
+        patch :activate
       end
     end
   end
@@ -49,6 +56,7 @@ Rails.application.routes.draw do
 
       resources :deposits, only: %i[create] do
         collection do
+          post :simulate
           post :webhook
         end
       end

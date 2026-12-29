@@ -64,11 +64,11 @@
 
           <% if cs.status == :upcoming && cs.next_reservation %>
             <div class="dashboard-court-status__detail">
-              <%= cs.next_reservation.start_time.strftime("%H:%M") %> hs — <%= cs.next_reservation.user.name %>
+              <%= cs.next_reservation.start_time.strftime("%H:%M") %> hs — <%= cs.next_reservation.customer_name %>
             </div>
           <% elsif cs.status == :in_use && cs.next_reservation %>
             <div class="dashboard-court-status__detail">
-              Próx: <%= cs.next_reservation.start_time.strftime("%H:%M") %> hs (<%= cs.next_reservation.user.name %>)
+              Próx: <%= cs.next_reservation.start_time.strftime("%H:%M") %> hs (<%= cs.next_reservation.customer_name %>)
             </div>
           <% else %>
             <div class="dashboard-court-status__detail dashboard-court-status__detail--empty">

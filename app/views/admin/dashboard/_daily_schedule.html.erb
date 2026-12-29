@@ -58,9 +58,9 @@
                 <strong><%= reservation.start_time.strftime("%H:%M") %> - <%= reservation.end_time.strftime("%H:%M") %> hs</strong>
               </td>
               <td>
-                <strong><%= reservation.user.name %></strong>
-                <% if reservation.user.phone.present? %>
-                  <span class="table-subtext"><%= reservation.user.phone %></span>
+                <strong><%= reservation.customer_name %></strong>
+                <% if reservation.customer_phone.present? %>
+                  <span class="table-subtext"><%= reservation.customer_phone %></span>
                 <% end %>
               </td>
               <td>
@@ -84,14 +84,25 @@
                   <% when "unpaid" %>
                     <span class="badge badge-warning">⚠ Pendiente</span>
                   <% when "partially_paid" %>
-                    <div class="payment-action-stack">
+                    <% if reservation.can_collect_remaining? %>
+                      <div class="payment-action-stack">
+                        <span class="badge badge-info">✓ Seña Pagada</span>
+                        <%= form_with url: collect_remaining_admin_reservation_path(reservation), method: :patch, class: "payment-collect-form" do |pf| %>
+                          <%= pf.select :payment_method,
+                                        options_for_select(Payment.method_options_for_select),
+                                        { prompt: "Medio de pago" },
+                                        required: true,
+                                        class: "form-input",
+                                        style: "padding: 0.25rem 0.4rem; font-size: 0.78rem; margin-bottom: 0.25rem;",
+                                        "aria-label": "Medio de pago" %>
+                          <%= pf.submit "Cobrar Resto ($#{number_with_delimiter(reservation.pending_balance.to_i, delimiter: ".")})",
+                                class: "btn-outline-success",
+                                data: { turbo_confirm: "¿Confirmar cobro del saldo restante ($#{number_with_delimiter(reservation.pending_balance.to_i, delimiter: ".")})?" } %>
+                        <% end %>
+                      </div>
+                    <% else %>
                       <span class="badge badge-info">✓ Seña Pagada</span>
-                      <%= button_to "Cobrar Resto ($#{number_with_delimiter(reservation.remaining_balance.to_i, delimiter: ".")})",
-                            collect_remaining_admin_reservation_path(reservation),
-                            method: :patch,
-                            class: "btn-outline-success",
-                            data: { turbo_confirm: "¿Confirmar cobro del saldo restante ($#{number_with_delimiter(reservation.remaining_balance.to_i, delimiter: ".")})?" } %>
-                    </div>
+                    <% end %>
                   <% when "paid" %>
                     <span class="badge badge-success">✓ Pagado Completo</span>
                   <% end %>

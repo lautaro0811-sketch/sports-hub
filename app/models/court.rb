@@ -3,7 +3,7 @@ class Court < ApplicationRecord
   belongs_to :sport
   belongs_to :pricing_scheme, optional: true
   has_many :time_slots, dependent: :destroy
-  has_many :reservations, dependent: :destroy
+  has_many :reservations, dependent: :restrict_with_error
   has_one_attached :image
 
   validates :name, :surface_type, presence: true

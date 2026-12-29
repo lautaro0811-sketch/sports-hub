@@ -1,9 +1,11 @@
 one:
   name: Usuario Uno
   email: uno@ejemplo.com
+  role: client
   password_digest: <%= BCrypt::Password.create('secreto') %>
 
 two:
   name: Usuario Dos
   email: dos@ejemplo.com
+  role: client
   password_digest: <%= BCrypt::Password.create('secreto') %>

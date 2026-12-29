@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_09_30_143000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_235500) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -54,6 +54,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_30_143000) do
     t.index ["sports_complex_id"], name: "index_courts_on_sports_complex_id"
   end
 
+  create_table "payments", force: :cascade do |t|
+    t.decimal "amount", precision: 10, scale: 2, null: false
+    t.integer "collected_by_user_id"
+    t.datetime "created_at", null: false
+    t.integer "kind", default: 0, null: false
+    t.text "notes"
+    t.datetime "paid_at", null: false
+    t.integer "payment_method", default: 0, null: false
+    t.integer "reservation_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["collected_by_user_id"], name: "index_payments_on_collected_by_user_id"
+    t.index ["reservation_id", "kind"], name: "index_payments_on_reservation_id_and_kind"
+    t.index ["reservation_id"], name: "index_payments_on_reservation_id"
+  end
+
   create_table "pricing_rules", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.integer "day_of_week", null: false
@@ -74,8 +89,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_30_143000) do
   end
 
   create_table "reservations", force: :cascade do |t|
+    t.boolean "cancellation_deadline_override", default: false, null: false
+    t.text "cancellation_reason"
+    t.datetime "cancelled_at"
+    t.integer "cancelled_by_user_id"
+    t.string "contact_name"
+    t.string "contact_phone"
     t.integer "court_id", null: false
     t.datetime "created_at", null: false
+    t.integer "created_by_user_id"
     t.decimal "deposit_amount", precision: 10, scale: 2
     t.datetime "deposit_paid_at"
     t.time "end_time"
@@ -85,8 +107,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_30_143000) do
     t.integer "status"
     t.decimal "total_price"
     t.datetime "updated_at", null: false
-    t.integer "user_id", null: false
+    t.integer "updated_by_user_id"
+    t.integer "user_id"
+    t.index ["cancelled_by_user_id"], name: "index_reservations_on_cancelled_by_user_id"
     t.index ["court_id"], name: "index_reservations_on_court_id"
+    t.index ["created_by_user_id"], name: "index_reservations_on_created_by_user_id"
+    t.index ["updated_by_user_id"], name: "index_reservations_on_updated_by_user_id"
     t.index ["user_id"], name: "index_reservations_on_user_id"
   end
 
@@ -121,14 +147,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_30_143000) do
   end
 
   create_table "users", force: :cascade do |t|
+    t.boolean "active", default: true, null: false
     t.datetime "created_at", null: false
     t.string "email"
     t.string "name"
     t.string "password_digest"
     t.string "phone"
-    t.integer "role"
+    t.integer "role", default: 0, null: false
+    t.integer "sports_complex_id"
     t.datetime "updated_at", null: false
+    t.index ["active"], name: "index_users_on_active"
     t.index ["email"], name: "index_users_on_email", unique: true
+    t.index ["sports_complex_id"], name: "index_users_on_sports_complex_id"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
@@ -136,9 +166,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_30_143000) do
   add_foreign_key "courts", "pricing_schemes"
   add_foreign_key "courts", "sports"
   add_foreign_key "courts", "sports_complexes"
+  add_foreign_key "payments", "reservations"
+  add_foreign_key "payments", "users", column: "collected_by_user_id"
   add_foreign_key "pricing_rules", "pricing_schemes", on_delete: :cascade
   add_foreign_key "reservations", "courts"
   add_foreign_key "reservations", "users"
+  add_foreign_key "reservations", "users", column: "cancelled_by_user_id"
+  add_foreign_key "reservations", "users", column: "created_by_user_id"
+  add_foreign_key "reservations", "users", column: "updated_by_user_id"
   add_foreign_key "sports_complexes", "pricing_schemes", column: "default_pricing_scheme_id"
   add_foreign_key "time_slots", "courts"
+  add_foreign_key "users", "sports_complexes"
 end

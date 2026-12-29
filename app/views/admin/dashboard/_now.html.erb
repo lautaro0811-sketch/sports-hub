@@ -24,11 +24,11 @@
             <%= reservation.start_time.strftime("%H:%M") %> - <%= reservation.end_time.strftime("%H:%M") %> hs
           </div>
           <div class="dashboard-now-card__client">
-            <strong><%= reservation.user.name %></strong>
-            <% if reservation.user.phone.present? %>
+            <strong><%= reservation.customer_name %></strong>
+            <% if reservation.customer_phone.present? %>
               <span class="dashboard-now-card__phone">
                 <%= dashboard_icon(:phone, classes: "phone-svg") %>
-                <%= reservation.user.phone %>
+                <%= reservation.customer_phone %>
               </span>
             <% end %>
           </div>

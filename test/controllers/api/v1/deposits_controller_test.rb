@@ -86,10 +86,21 @@ class Api::V1::DepositsControllerTest < ActionDispatch::IntegrationTest
 
   # ── POST /api/v1/deposits/webhook ──
 
+  def with_webhook_secret(secret = "test_webhook_secret")
+    previous = ENV["DEPOSIT_WEBHOOK_SECRET"]
+    ENV["DEPOSIT_WEBHOOK_SECRET"] = secret
+    yield secret
+  ensure
+    ENV["DEPOSIT_WEBHOOK_SECRET"] = previous
+  end
+
   test "webhook confirma reserva y marca como partially_paid" do
-    post webhook_api_v1_deposits_url,
-         params: { reservation_id: @reservation.id },
-         as: :json
+    with_webhook_secret do |secret|
+      post webhook_api_v1_deposits_url,
+           params: { reservation_id: @reservation.id },
+           headers: { "X-Webhook-Secret" => secret },
+           as: :json
+    end
 
     assert_response :ok
 
@@ -100,28 +111,50 @@ class Api::V1::DepositsControllerTest < ActionDispatch::IntegrationTest
     assert_not_nil @reservation.deposit_paid_at
   end
 
-  test "webhook no requiere autenticación" do
-    post webhook_api_v1_deposits_url,
-         params: { reservation_id: @reservation.id },
-         as: :json
+  test "webhook rechaza sin secreto configurado" do
+    with_webhook_secret(nil) do
+      post webhook_api_v1_deposits_url,
+           params: { reservation_id: @reservation.id },
+           as: :json
+    end
 
-    assert_response :ok
+    assert_response :forbidden
+    assert @reservation.reload.unpaid?
+  end
+
+  test "webhook rechaza secreto invalido con 401" do
+    with_webhook_secret("secreto_valido") do
+      post webhook_api_v1_deposits_url,
+           params: { reservation_id: @reservation.id },
+           headers: { "X-Webhook-Secret" => "secreto_incorrecto" },
+           as: :json
+    end
+
+    assert_response :unauthorized
+    assert @reservation.reload.unpaid?
+    assert @reservation.pending?
   end
 
   test "webhook rechaza reserva ya pagada parcialmente" do
     @reservation.update!(payment_status: :partially_paid, status: :confirmed)
 
-    post webhook_api_v1_deposits_url,
-         params: { reservation_id: @reservation.id },
-         as: :json
+    with_webhook_secret do |secret|
+      post webhook_api_v1_deposits_url,
+           params: { reservation_id: @reservation.id },
+           headers: { "X-Webhook-Secret" => secret },
+           as: :json
+    end
 
     assert_response :unprocessable_entity
   end
 
   test "webhook devuelve 404 para reserva inexistente" do
-    post webhook_api_v1_deposits_url,
-         params: { reservation_id: 999999 },
-         as: :json
+    with_webhook_secret do |secret|
+      post webhook_api_v1_deposits_url,
+           params: { reservation_id: 999999 },
+           headers: { "X-Webhook-Secret" => secret },
+           as: :json
+    end
 
     assert_response :not_found
   end

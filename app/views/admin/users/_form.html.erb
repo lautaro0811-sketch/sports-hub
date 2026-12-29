@@ -1,0 +1,49 @@
+<%= form_with model: [:admin, @user], local: true do |f| %>
+  <% if @user.errors.any? %>
+    <div class="alert alert-danger">
+      <ul>
+        <% @user.errors.full_messages.each do |msg| %>
+          <li><%= msg %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="form-group">
+    <%= f.label :name, "Nombre" %>
+    <%= f.text_field :name, class: "form-control" %>
+  </div>
+
+  <div class="form-group">
+    <%= f.label :email, "Email" %>
+    <%= f.email_field :email, class: "form-control" %>
+  </div>
+
+  <div class="form-group">
+    <%= f.label :phone, "Teléfono" %>
+    <%= f.text_field :phone, class: "form-control" %>
+  </div>
+
+  <div class="form-group">
+    <%= f.label :role, "Rol" %>
+    <%= f.select :role, User.roles.keys.map { |r| [r.humanize, r] }, {}, class: "form-control" %>
+  </div>
+
+  <div class="form-group">
+    <%= f.label :sports_complex_id, "Complejo asignado (obligatorio para Recepción)" %>
+    <%= f.collection_select :sports_complex_id, @sports_complexes, :id, :name, { include_blank: "Sin complejo asignado" }, class: "form-control" %>
+  </div>
+
+  <div class="form-group">
+    <%= f.label :password, "Contraseña" %>
+    <%= f.password_field :password, class: "form-control" %>
+  </div>
+
+  <div class="form-group">
+    <%= f.label :password_confirmation, "Confirmar contraseña" %>
+    <%= f.password_field :password_confirmation, class: "form-control" %>
+  </div>
+
+  <%= f.submit(@user.new_record? ? "Crear usuario" : "Guardar cambios", class: "btn btn-primary") %>
+  <%= link_to "Cancelar", admin_users_path, class: "btn btn-secondary" %>
+<% end %>

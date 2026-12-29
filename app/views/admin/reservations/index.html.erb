@@ -5,19 +5,22 @@
       Administración, consulta y filtrado de reservas del sistema.
     </p>
   </div>
+  <%= link_to "Nueva Reserva", new_admin_reservation_path, class: "btn btn-primary" %>
 </div>
 
 <div class="filter-card">
   <%= form_with url: admin_reservations_path, method: :get, local: true, class: "filter-form" do |f| %>
-    <!-- Filtro por Complejo Deportivo -->
-    <div class="filter-group">
-      <%= f.label :sports_complex_id, "Complejo Deportivo", class: "visually-hidden" %>
-      <%= f.select :sports_complex_id,
-                   options_from_collection_for_select(@sports_complexes, :id, :name, params[:sports_complex_id]),
-                   { include_blank: "Todos los complejos" },
-                   class: "form-input",
-                   "aria-label": "Filtrar por complejo deportivo" %>
-    </div>
+    <% if current_user&.admin? %>
+      <!-- Filtro por Complejo Deportivo -->
+      <div class="filter-group">
+        <%= f.label :sports_complex_id, "Complejo Deportivo", class: "visually-hidden" %>
+        <%= f.select :sports_complex_id,
+                     options_from_collection_for_select(@sports_complexes, :id, :name, params[:sports_complex_id]),
+                     { include_blank: "Todos los complejos" },
+                     class: "form-input",
+                     "aria-label": "Filtrar por complejo deportivo" %>
+      </div>
+    <% end %>
 
     <!-- Filtro por Estado -->
     <div class="filter-group">
@@ -67,20 +70,24 @@
       <th>Cancha</th>
       <th>Total</th>
       <th>Estado</th>
+      <th class="text-right">Acciones</th>
     </tr>
   </thead>
   <tbody>
     <% if @reservations.any? %>
       <% @reservations.each do |reservation| %>
         <tr>
-          <td>#<%= reservation.id %></td>
+          <td><%= link_to "##{reservation.id}", admin_reservation_path(reservation) %></td>
           <td><%= reservation.reservation_date.strftime("%d/%m/%Y") %></td>
           <td>
             <%= reservation.start_time.strftime("%H:%M") %> - <%= reservation.end_time.strftime("%H:%M") %> hs
           </td>
           <td>
-            <strong><%= reservation.user.name %></strong>
-            <span class="table-subtext"><%= reservation.user.email %></span>
+            <strong><%= reservation.customer_name %></strong>
+            <% secondary_contact = reservation.customer_email.presence || reservation.customer_phone.presence %>
+            <% if secondary_contact.present? %>
+              <span class="table-subtext"><%= secondary_contact %></span>
+            <% end %>
           </td>
           <td><%= reservation.court.sports_complex.name %></td>
           <td><%= reservation.court.name %> (<%= reservation.court.sport.name %>)</td>
@@ -97,11 +104,19 @@
               <span class="badge badge-secondary"><%= reservation.status %></span>
             <% end %>
           </td>
+          <td class="text-right">
+            <div class="table-actions text-right">
+              <%= link_to "Ver", admin_reservation_path(reservation), class: "btn btn-sm btn-secondary" %>
+              <% unless reservation.cancelled? %>
+                <%= link_to "Editar", edit_admin_reservation_path(reservation), class: "btn btn-sm btn-primary" %>
+              <% end %>
+            </div>
+          </td>
         </tr>
       <% end %>
     <% else %>
       <tr>
-        <td colspan="8" class="table-empty">
+        <td colspan="9" class="table-empty">
           No se encontraron reservas con los filtros aplicados.
         </td>
       </tr>

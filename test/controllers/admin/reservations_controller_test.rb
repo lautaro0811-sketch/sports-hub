@@ -51,15 +51,22 @@ class Admin::ReservationsControllerTest < ActionDispatch::IntegrationTest
 
   test "collect_remaining marca reserva partially_paid como paid (HTML)" do
     patch collect_remaining_admin_reservation_path(@reservation),
+          params: { payment_method: "efectivo" },
           headers: { "Accept" => "text/html" }
 
     assert_redirected_to admin_root_path
     @reservation.reload
     assert @reservation.paid?
+    payment = @reservation.payments.last
+    assert_not_nil payment
+    assert_equal @admin.id, payment.collected_by_user_id
+    assert_equal 28000.0, payment.amount.to_f
+    assert_not_nil payment.paid_at
   end
 
   test "collect_remaining responde con turbo_stream" do
     patch collect_remaining_admin_reservation_path(@reservation),
+          params: { payment_method: "transferencia" },
           headers: { "Accept" => "text/vnd.turbo-stream.html" }
 
     assert_response :ok
@@ -74,6 +81,7 @@ class Admin::ReservationsControllerTest < ActionDispatch::IntegrationTest
     @reservation.update!(payment_status: :unpaid, status: :pending)
 
     patch collect_remaining_admin_reservation_path(@reservation),
+          params: { payment_method: "efectivo" },
           headers: { "Accept" => "text/html" }
 
     assert_redirected_to admin_root_path
