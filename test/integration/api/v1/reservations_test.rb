@@ -90,21 +90,23 @@ class Api::V1::ReservationsTest < ActionDispatch::IntegrationTest
   end
 
   test "rechaza la cancelación si faltan menos de 24 horas" do
-    soon_time = 10.hours.from_now
-    reservation = Reservation.create!(
-      user: @user,
-      court: @court,
-      reservation_date: soon_time.to_date,
-      start_time: soon_time,
-      end_time: soon_time + 1.hour,
-      status: :confirmed
-    )
+    travel_to Time.current.change(hour: 10, min: 0, sec: 0) do
+      soon_time = 10.hours.from_now
+      reservation = Reservation.create!(
+        user: @user,
+        court: @court,
+        reservation_date: soon_time.to_date,
+        start_time: soon_time,
+        end_time: soon_time + 1.hour,
+        status: :confirmed
+      )
 
-    delete api_v1_reservation_url(reservation), headers: @headers
+      delete api_v1_reservation_url(reservation), headers: @headers
 
-    assert_response :unprocessable_entity
-    assert_includes response.parsed_body["errors"], "No es posible cancelar la reserva: debe realizarse con al menos 24 horas de anticipación."
-    assert_not reservation.reload.cancelled?
+      assert_response :unprocessable_entity
+      assert_includes response.parsed_body["errors"], "No es posible cancelar la reserva: debe realizarse con al menos 24 horas de anticipación."
+      assert_not reservation.reload.cancelled?
+    end
   end
 
   test "no permite cancelar la reserva de otro usuario (devuelve 404)" do
