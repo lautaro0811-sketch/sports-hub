@@ -79,7 +79,7 @@ class Admin::DashboardControllerTest < ActionDispatch::IntegrationTest
     )
     post login_path, params: { email: client_only.email, password: "password123" }
     get admin_root_path, params: { status_filter: "Ocupados" }
-    assert_redirected_to login_path
+    assert_response :forbidden
   end
 
   # ── Estructura de la vista ──

@@ -2,6 +2,7 @@ module Api
   module V1
     class DepositsController < BaseController
       skip_before_action :authenticate_api_user!, only: :webhook
+      before_action -> { require_role!(:client) }, only: %i[create simulate]
 
       # POST /api/v1/deposits
       # Genera una preferencia de pago por el monto de la seña (30% del total).
@@ -39,33 +40,39 @@ module Api
 
         reservation = current_user.reservations.find(params[:reservation_id])
 
-        reservation.with_lock do
-          unless reservation.pending? && reservation.unpaid?
-            return render json: { error: "La reserva debe estar pendiente y sin abonar para registrar la seña." },
-                          status: :unprocessable_entity
+        Reservations::ConcurrencyRetry.with_retry do
+          reservation.reload
+          ActiveRecord::Base.transaction do
+            unless reservation.pending? && reservation.unpaid?
+              return render json: { error: "La reserva debe estar pendiente y sin abonar para registrar la seña." },
+                            status: :unprocessable_entity
+            end
+
+            deposit = reservation.calculate_required_deposit
+
+            Payment.create!(
+              reservation: reservation,
+              collected_by_user: current_user,
+              amount: deposit,
+              kind: :deposit,
+              payment_method: :mercado_pago,
+              paid_at: Time.current,
+              notes: "Seña simulada (entorno #{Rails.env})"
+            )
+
+            reservation.update!(
+              payment_status: :partially_paid,
+              status: :confirmed,
+              deposit_amount: deposit,
+              deposit_paid_at: Time.current
+            )
           end
-
-          deposit = reservation.calculate_required_deposit
-
-          Payment.create!(
-            reservation: reservation,
-            collected_by_user: current_user,
-            amount: deposit,
-            kind: :deposit,
-            payment_method: :mercado_pago,
-            paid_at: Time.current,
-            notes: "Seña simulada (entorno #{Rails.env})"
-          )
-
-          reservation.update!(
-            payment_status: :partially_paid,
-            status: :confirmed,
-            deposit_amount: deposit,
-            deposit_paid_at: Time.current
-          )
         end
 
         render json: { status: "ok", reservation_id: reservation.id }, status: :ok
+      rescue Reservations::ConcurrencyConflict
+        render json: { error: "El pago no pudo registrarse por concurrencia. Intentá nuevamente." },
+               status: :unprocessable_entity
       rescue ActiveRecord::RecordNotFound
         render json: { error: "Reserva no encontrada o no autorizada" }, status: :not_found
       end
@@ -87,38 +94,44 @@ module Api
 
         reservation = Reservation.find_by!(id: params[:reservation_id])
 
-        reservation.with_lock do
-          if reservation.cancelled?
-            return render json: { error: "No se puede registrar un depósito sobre una reserva cancelada." },
-                          status: :unprocessable_entity
+        Reservations::ConcurrencyRetry.with_retry do
+          reservation.reload
+          ActiveRecord::Base.transaction do
+            if reservation.cancelled?
+              return render json: { error: "No se puede registrar un depósito sobre una reserva cancelada." },
+                            status: :unprocessable_entity
+            end
+
+            if reservation.partially_paid? || reservation.paid?
+              return render json: { error: "El depósito ya fue registrado para esta reserva" },
+                            status: :unprocessable_entity
+            end
+
+            deposit = reservation.calculate_required_deposit
+
+            Payment.create!(
+              reservation: reservation,
+              collected_by_user: nil,
+              amount: deposit,
+              kind: :deposit,
+              payment_method: :mercado_pago,
+              paid_at: Time.current,
+              notes: "Confirmado vía webhook autenticado"
+            )
+
+            reservation.update!(
+              payment_status: :partially_paid,
+              status: :confirmed,
+              deposit_amount: deposit,
+              deposit_paid_at: Time.current
+            )
           end
-
-          if reservation.partially_paid? || reservation.paid?
-            return render json: { error: "El depósito ya fue registrado para esta reserva" },
-                          status: :unprocessable_entity
-          end
-
-          deposit = reservation.calculate_required_deposit
-
-          Payment.create!(
-            reservation: reservation,
-            collected_by_user: nil,
-            amount: deposit,
-            kind: :deposit,
-            payment_method: :mercado_pago,
-            paid_at: Time.current,
-            notes: "Confirmado vía webhook autenticado"
-          )
-
-          reservation.update!(
-            payment_status: :partially_paid,
-            status: :confirmed,
-            deposit_amount: deposit,
-            deposit_paid_at: Time.current
-          )
         end
 
         render json: { status: "ok", reservation_id: reservation.id }, status: :ok
+      rescue Reservations::ConcurrencyConflict
+        render json: { error: "El pago no pudo registrarse por concurrencia. Intentá nuevamente." },
+               status: :unprocessable_entity
       rescue ActiveRecord::RecordNotFound
         render json: { error: "Reserva no encontrada" }, status: :not_found
       end

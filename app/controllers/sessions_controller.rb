@@ -20,6 +20,10 @@ class SessionsController < ApplicationController
         reset_session
         session[:user_id] = user.id
         handle_post_login_redirect(user)
+      elsif user.client?
+        reset_session
+        session[:user_id] = user.id
+        redirect_to login_path, alert: "Acceso denegado: este panel es exclusivo para personal del complejo."
       else
         flash.now[:alert] = "Acceso denegado: este panel es exclusivo para personal del complejo."
         render :new, status: :forbidden

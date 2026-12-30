@@ -84,6 +84,45 @@ class Api::V1::DepositsControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  # ── POST /api/v1/deposits/simulate ──
+
+  test "simulate confirma una reserva pending con seña parcial" do
+    post simulate_api_v1_deposits_url,
+         params: { reservation_id: @reservation.id },
+         headers: @auth_headers,
+         as: :json
+
+    assert_response :ok
+    assert_equal "ok", response.parsed_body["status"]
+    assert_equal @reservation.id, response.parsed_body["reservation_id"]
+
+    @reservation.reload
+    assert @reservation.confirmed?
+    assert @reservation.partially_paid?
+    assert_equal @reservation.calculate_required_deposit, @reservation.deposit_amount
+    assert_not_nil @reservation.deposit_paid_at
+  end
+
+  test "simulate requiere autenticación" do
+    post simulate_api_v1_deposits_url,
+         params: { reservation_id: @reservation.id },
+         as: :json
+
+    assert_response :unauthorized
+  end
+
+  test "simulate rechaza reserva que no está pending y unpaid" do
+    @reservation.update!(status: :confirmed, payment_status: :partially_paid)
+
+    post simulate_api_v1_deposits_url,
+         params: { reservation_id: @reservation.id },
+         headers: @auth_headers,
+         as: :json
+
+    assert_response :unprocessable_entity
+    assert_includes response.parsed_body["error"], "pendiente"
+  end
+
   # ── POST /api/v1/deposits/webhook ──
 
   def with_webhook_secret(secret = "test_webhook_secret")

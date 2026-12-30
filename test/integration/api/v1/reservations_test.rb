@@ -2,6 +2,8 @@ require "test_helper"
 
 class Api::V1::ReservationsTest < ActionDispatch::IntegrationTest
   fixtures []
+  self.fixture_table_names = []
+  self.use_transactional_tests = false
 
   setup do
     @user = User.find_or_create_by!(email: "cliente_res@sportshub.com") do |u|
@@ -110,11 +112,11 @@ class Api::V1::ReservationsTest < ActionDispatch::IntegrationTest
   end
 
   test "no permite cancelar la reserva de otro usuario (devuelve 404)" do
-    other_user = User.create!(
-      name: "Otro Usuario",
-      email: "otro@sportshub.com",
-      password: "password123"
-    )
+    other_user = User.find_or_create_by!(email: "otro@sportshub.com") do |user|
+      user.name = "Otro Usuario"
+      user.password = "password123"
+    end
+    other_user.update!(name: "Otro Usuario", password: "password123")
 
     target_date = 3.days.from_now.to_date
     other_reservation = Reservation.create!(
@@ -131,5 +133,39 @@ class Api::V1::ReservationsTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_equal "Reserva no encontrada o no autorizada", response.parsed_body["error"]
     assert_not other_reservation.reload.cancelled?
+  end
+
+  test "dos requests concurrentes no pueden crear reservas superpuestas" do
+    payload = {
+      reservation: {
+        court_id: @court.id,
+        reservation_date: @tomorrow,
+        start_time: "18:00",
+        end_time: "19:00"
+      }
+    }.to_json
+    ready = Queue.new
+    go = Queue.new
+    statuses = Queue.new
+
+    threads = 2.times.map do
+      Thread.new do
+        session = ActionDispatch::Integration::Session.new(Rails.application)
+        ready << true
+        go.pop
+        session.post("/api/v1/reservations", headers: @headers, params: payload)
+        statuses << session.response.status
+      end
+    end
+
+    2.times { ready.pop }
+    2.times { go << true }
+    threads.each(&:join)
+    responses = 2.times.map { statuses.pop }
+
+    assert_equal [ 201, 422 ], responses.sort
+    assert_equal 1, Reservation.where(court_id: @court.id, reservation_date: @tomorrow)
+                                .where.not(status: :cancelled)
+                                .count
   end
 end

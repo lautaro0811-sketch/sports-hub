@@ -59,6 +59,11 @@ module Admin
         return render :edit, status: :unprocessable_entity
       end
 
+      if @user.admin? && @user.id != current_user.id && attrs["role"].present? && attrs["role"].to_s != "admin"
+        @user.errors.add(:role, "no se puede cambiar el rol de otra cuenta administradora.")
+        return render :edit, status: :unprocessable_entity
+      end
+
       if @user.update(attrs)
         redirect_to admin_users_path, notice: "Usuario actualizado exitosamente."
       else
@@ -69,6 +74,10 @@ module Admin
     def deactivate
       if @user.id == current_user.id
         return redirect_to admin_users_path, alert: "No podés dar de baja tu propia cuenta."
+      end
+
+      if @user.admin? && @user.id != current_user.id
+        return redirect_to admin_users_path, alert: "No se puede desactivar a otra cuenta administradora."
       end
 
       @user.deactivate!

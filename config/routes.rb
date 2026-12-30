@@ -28,6 +28,7 @@ Rails.application.routes.draw do
       member do
         patch :collect_remaining
         patch :cancel
+        post :reschedule
       end
     end
     resources :users, only: %i[index new create edit update] do

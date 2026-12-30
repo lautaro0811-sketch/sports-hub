@@ -1,7 +1,7 @@
 module Admin
   class ReservationsController < BaseController
-    skip_before_action :require_admin!, only: %i[index show new create edit update cancel collect_remaining]
-    before_action :set_reservation, only: %i[show edit update cancel collect_remaining]
+    skip_before_action :require_admin!, only: %i[index show new create edit update cancel collect_remaining reschedule]
+    before_action :set_reservation, only: %i[show edit update cancel collect_remaining reschedule]
 
     def index
       @selected_complex_id = resolve_complex_filter!(params[:sports_complex_id])
@@ -41,25 +41,41 @@ module Admin
     end
 
     def create
-      @reservation = Reservation.new(reservation_create_params)
-      @reservation.created_by_user = current_user
-      @reservation.payment_status = :unpaid
+      saved = false
+      Reservations::ConcurrencyRetry.with_retry do
+        Reservations::ImmediateTransaction.with_immediate do
+          @reservation = Reservation.new(reservation_create_params)
+          @reservation.created_by_user = current_user
+          @reservation.payment_status = :unpaid
 
-      requested_court_id = reservation_create_params[:court_id]
-      if requested_court_id.present?
-        allowed_court = scoped_courts.find_by(id: requested_court_id)
-        return render_not_found("Cancha no encontrada.") if allowed_court.nil?
+          requested_court_id = reservation_create_params[:court_id]
+          if requested_court_id.present?
+            allowed_court = scoped_courts.find_by(id: requested_court_id)
+            return render_not_found("Cancha no encontrada.") if allowed_court.nil?
 
-        @reservation.court = allowed_court
+            @reservation.court = allowed_court
+          end
+
+          saved = @reservation.save
+        end
       end
 
-      if @reservation.save
+      if saved
         ReservationMailer.confirmation_email(@reservation).deliver_later if @reservation.customer_email.present?
         redirect_to admin_reservation_path(@reservation), notice: "Reserva creada exitosamente."
       else
         load_form_collections
         render :new, status: :unprocessable_entity
       end
+    rescue Reservations::ConcurrencyConflict
+      redirect_to admin_reservations_path, alert: "La reserva no pudo crearse por concurrencia. Intentá nuevamente."
+    rescue ActiveRecord::StatementInvalid => e
+      overlap = Reservations::OverlapConflict.from_statement(e)
+      raise unless overlap
+
+      @reservation.errors.add(:base, overlap.message)
+      load_form_collections
+      render :new, status: :unprocessable_entity
     end
 
     def edit
@@ -80,26 +96,45 @@ module Admin
       not_found = false
       cancelled = false
       saved = false
-      @reservation.with_lock do
-        unless current_user.can_access_complex?(@reservation.court.sports_complex_id)
-          not_found = true
-          next
-        end
+      begin
+        Reservations::ConcurrencyRetry.with_retry do
+          Reservations::ImmediateTransaction.with_immediate do
+            @reservation.reload
+            not_found = false
+            cancelled = false
+            saved = false
 
-        if @reservation.cancelled?
-          cancelled = true
-          next
-        end
+            unless current_user.can_access_complex?(@reservation.court.sports_complex_id)
+              not_found = true
+              next
+            end
 
-        @reservation.assign_attributes(attrs)
-        @reservation.updated_by_user = current_user
-        if !@reservation.paid? && @reservation.economic_fields_changed?
-          @reservation.recalculate_total_price!
+            if @reservation.cancelled?
+              cancelled = true
+              next
+            end
+
+            @reservation.assign_attributes(attrs)
+            @reservation.updated_by_user = current_user
+            if !@reservation.paid? && @reservation.economic_fields_changed?
+              @reservation.recalculate_total_price!
+            end
+            saved = @reservation.save
+            if saved && @reservation.partially_paid? && @reservation.total_paid_amount >= @reservation.total_price.to_d
+              @reservation.update!(payment_status: :paid)
+            end
+          end
         end
-        saved = @reservation.save
-        if saved && @reservation.partially_paid? && @reservation.total_paid_amount >= @reservation.total_price.to_d
-          @reservation.update!(payment_status: :paid)
-        end
+      rescue Reservations::ConcurrencyConflict
+        return render json: { error: "La reserva no pudo modificarse por concurrencia. Intentá nuevamente." },
+                      status: :unprocessable_entity
+      rescue ActiveRecord::StatementInvalid => e
+        overlap = Reservations::OverlapConflict.from_statement(e)
+        raise unless overlap
+
+        @reservation.errors.add(:base, overlap.message)
+        load_form_collections
+        return render :edit, status: :unprocessable_entity
       end
 
       return render_not_found("Reserva no encontrada.") if not_found
@@ -151,6 +186,30 @@ module Admin
         else
           format.turbo_stream { render html: result.error, status: result.status }
           format.html { redirect_to fallback_redirect_path, alert: result.error }
+          format.json { render json: { error: result.error }, status: result.status }
+        end
+      end
+    end
+
+    def reschedule
+      result = Reservations::RescheduleService.new(
+        origin: @reservation,
+        actor: current_user,
+        court_id: params[:court_id],
+        reservation_date: params[:reservation_date],
+        start_time: params[:start_time],
+        end_time: params[:end_time],
+        target_user_id: params[:target_user_id],
+        payment_method: params[:payment_method],
+        notes: params[:notes]
+      ).call
+
+      respond_to do |format|
+        if result.success?
+          format.html { redirect_to admin_reservation_path(result.reservation), notice: "Reserva reprogramada exitosamente." }
+          format.json { render json: { message: "Reserva reprogramada exitosamente.", reservation: reservation_json_payload(result.reservation), credit: { id: result.credit.id, amount: result.credit.amount.to_f, status: result.credit.status } }, status: :ok }
+        else
+          format.html { redirect_to admin_reservation_path(@reservation), alert: result.error }
           format.json { render json: { error: result.error }, status: result.status }
         end
       end

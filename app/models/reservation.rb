@@ -5,6 +5,16 @@ class Reservation < ApplicationRecord
   belongs_to :updated_by_user, class_name: "User", optional: true
   belongs_to :cancelled_by_user, class_name: "User", optional: true
   has_many :payments, dependent: :restrict_with_error
+  belongs_to :reprogrammed_from_reservation, class_name: "Reservation", optional: true
+  has_many :reprogrammed_reservations, class_name: "Reservation",
+           foreign_key: :reprogrammed_from_reservation_id,
+           dependent: :restrict_with_error
+  has_one :origin_credit, class_name: "ReservationCredit",
+          foreign_key: :origin_reservation_id,
+          dependent: :restrict_with_error
+  has_one :destination_credit, class_name: "ReservationCredit",
+          foreign_key: :destination_reservation_id,
+          dependent: :restrict_with_error
 
   enum :status, { pending: 0, confirmed: 1, cancelled: 2 }, default: :pending
   enum :payment_status, { unpaid: 0, partially_paid: 1, paid: 2 }, default: :unpaid
@@ -105,7 +115,13 @@ class Reservation < ApplicationRecord
   end
 
   def total_paid_amount
-    recorded_deposit_amount + payments.where.not(kind: :deposit).sum(:amount).to_d
+    recorded_deposit_amount +
+      payments.where.not(kind: :deposit).sum(:amount).to_d +
+      applied_credit_amount
+  end
+
+  def applied_credit_amount
+    destination_credit&.used? ? destination_credit.amount.to_d : 0.to_d
   end
 
   def remaining_balance
@@ -131,9 +147,15 @@ class Reservation < ApplicationRecord
     start_datetime >= CANCELLATION_DEADLINE_HOURS.hours.from_now
   end
 
-  def cancel!(cancelled_by: nil, reason: nil, allow_override: false, require_reason: true)
+  def cancel!(cancelled_by: nil, reason: nil, allow_override: false, require_reason: true,
+              allow_paid_reschedule: false)
     if cancelled?
       errors.add(:base, "La reserva ya se encuentra cancelada.")
+      return false
+    end
+
+    if paid? && !allow_paid_reschedule
+      errors.add(:base, "Una reserva completamente pagada solo puede cancelarse mediante reprogramación.")
       return false
     end
 

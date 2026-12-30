@@ -3,7 +3,10 @@ class JsonWebToken
   ALGORITHM = "HS256".freeze
 
   def self.encode(payload, exp = nil)
-    data = payload.dup
+    data = payload.with_indifferent_access
+    if data[:user_id].present? && !data.key?(:token_version)
+      data[:token_version] = User.find_by(id: data[:user_id])&.token_version
+    end
     expiration = exp || (Time.current + 24.hours)
     data[:exp] = expiration.to_i
     JWT.encode(data, SECRET_KEY, ALGORITHM)
