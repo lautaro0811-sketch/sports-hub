@@ -2,6 +2,7 @@ require "test_helper"
 
 class Admin::ReservationsControllerTest < ActionDispatch::IntegrationTest
   fixtures []
+  self.fixture_table_names = []
 
   setup do
     @admin = User.find_or_create_by!(email: "admin_collect_test@ejemplo.com") do |u|

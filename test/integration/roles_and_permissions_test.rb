@@ -2,8 +2,11 @@ require "test_helper"
 
 class RolesAndPermissionsTest < ActionDispatch::IntegrationTest
   fixtures []
+  self.fixture_table_names = []
 
   setup do
+    travel_to Time.zone.local(2026, 12, 29, 12, 0, 0)
+
     @sport = Sport.find_or_create_by!(name: "Fútbol Permisos")
 
     @complex_a = SportsComplex.create!(name: "Complejo A", address: "Calle A 1", city: "La Plata")
@@ -334,10 +337,10 @@ class RolesAndPermissionsTest < ActionDispatch::IntegrationTest
 
   test "client no puede acceder al backoffice" do
     post login_path, params: { email: @client.email, password: "password123" }
-    assert_response :forbidden
+    assert_redirected_to login_path
 
     get admin_root_path
-    assert_redirected_to login_path
+    assert_response :forbidden
   end
 
   test "client no puede eludir restriccion de 24 horas enviando parametros falsos" do
@@ -508,6 +511,75 @@ class RolesAndPermissionsTest < ActionDispatch::IntegrationTest
     @client.reload
     assert @client.client?
     assert_equal "Cliente Permisos", @client.name
+  end
+
+  test "admin y reception reciben 403 en endpoints API exclusivos de client" do
+    [ @admin, @reception_a ].each do |staff|
+      headers = api_headers(staff)
+
+      get api_v1_reservations_url, headers: headers
+      assert_response :forbidden
+
+      post api_v1_reservations_url, headers: headers, params: {
+        reservation: {
+          court_id: @court_a.id,
+          reservation_date: 8.days.from_now.to_date,
+          start_time: "16:00",
+          end_time: "17:00"
+        }
+      }
+      assert_response :forbidden
+
+      post api_v1_deposits_url, headers: headers, params: { reservation_id: @res_a.id }
+      assert_response :forbidden
+
+      post simulate_api_v1_deposits_url, headers: headers, params: { reservation_id: @res_a.id }
+      assert_response :forbidden
+    end
+  end
+
+  test "modificaciones concurrentes de horarios no permiten superposicion" do
+    first = Reservation.create!(
+      user: @client,
+      court: @court_a,
+      reservation_date: 9.days.from_now.to_date,
+      start_time: "20:00",
+      end_time: "21:00",
+      status: :confirmed
+    )
+    second = Reservation.create!(
+      user: @client,
+      court: @court_a,
+      reservation_date: 9.days.from_now.to_date,
+      start_time: "22:00",
+      end_time: "23:00",
+      status: :confirmed
+    )
+    ready = Queue.new
+    go = Queue.new
+    statuses = Queue.new
+
+    [ first, second ].each do |reservation|
+      Thread.new do
+        session = ActionDispatch::Integration::Session.new(Rails.application)
+        session.post(login_path, params: { email: @admin.email, password: "password123" })
+        ready << true
+        go.pop
+        session.patch("/admin/reservations/#{reservation.id}",
+                      params: { reservation: { start_time: "19:00", end_time: "20:00" } })
+        statuses << session.response.status
+      end
+    end
+
+    2.times { ready.pop }
+    2.times { go << true }
+    statuses2 = 2.times.map { statuses.pop }
+
+    assert_equal [ 302, 422 ], statuses2.sort
+    assert_equal 1, Reservation.where(court_id: @court_a.id, reservation_date: 9.days.from_now.to_date)
+                                .where(start_time: "19:00", end_time: "20:00")
+                                .where.not(status: :cancelled)
+                                .count
   end
 
   test "login rota la sesion mediante reset_session" do

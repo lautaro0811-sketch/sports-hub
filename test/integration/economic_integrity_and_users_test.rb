@@ -1,7 +1,7 @@
 require "test_helper"
 
 class EconomicIntegrityAndUsersTest < ActionDispatch::IntegrationTest
-  fixtures []
+  self.fixture_table_names = []
 
   setup do
     @sport = Sport.find_or_create_by!(name: "Tenis Integridad")
@@ -250,6 +250,42 @@ class EconomicIntegrityAndUsersTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "triggers SQLite bloquean update_all y delete_all de pagos" do
+    trigger_names = ActiveRecord::Base.connection.select_values(<<~SQL)
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'trigger'
+        AND tbl_name = 'payments'
+      ORDER BY name
+    SQL
+    assert_includes trigger_names, "payments_immutable_update"
+    assert_includes trigger_names, "payments_immutable_delete"
+
+    assert_raises(ActiveRecord::StatementInvalid) do
+      Payment.where(id: @partial_deposit.id).update_all(amount: 100)
+    end
+    assert_equal 6000.0, @partial_deposit.reload.amount.to_f
+
+    assert_raises(ActiveRecord::StatementInvalid) do
+      Payment.where(id: @partial_deposit.id).delete_all
+    end
+    assert Payment.exists?(@partial_deposit.id)
+
+    assert_raises(ActiveRecord::StatementInvalid) do
+      ActiveRecord::Base.connection.execute(
+        "UPDATE payments SET amount = 100 WHERE id = #{@partial_deposit.id}"
+      )
+    end
+    assert_equal 6000.0, @partial_deposit.reload.amount.to_f
+
+    assert_raises(ActiveRecord::StatementInvalid) do
+      ActiveRecord::Base.connection.execute(
+        "DELETE FROM payments WHERE id = #{@partial_deposit.id}"
+      )
+    end
+    assert Payment.exists?(@partial_deposit.id)
+  end
+
   test "destruir una reserva con pagos no elimina sus pagos" do
     assert_no_difference("Payment.count") do
       assert_not @partial_res.destroy
@@ -452,6 +488,17 @@ class EconomicIntegrityAndUsersTest < ActionDispatch::IntegrationTest
       }
     end
     assert_response :unauthorized
+
+    admin_session.patch activate_admin_user_path(@client)
+    admin_session.assert_redirected_to admin_users_path
+    assert @client.reload.active?
+
+    get api_v1_reservations_url, headers: client_headers
+    assert_response :unauthorized
+
+    new_headers = api_headers(@client)
+    get api_v1_reservations_url, headers: new_headers
+    assert_response :ok
   end
 
   test "reception y client no pueden activar ni desactivar usuarios y admin no puede darse de baja a si mismo" do
@@ -482,14 +529,31 @@ class EconomicIntegrityAndUsersTest < ActionDispatch::IntegrationTest
       role: :client
     )
     post login_path, params: { email: client_user.email, password: "password123" }
-    # SessionsController rechaza clientes con 403, verificamos con sesión de recepción ya probada arriba
-    assert_response :forbidden
+    assert_redirected_to login_path
 
     # Admin no puede darse de baja a sí mismo
     login_web(@admin)
     patch deactivate_admin_user_path(@admin)
     assert_redirected_to admin_users_path
     assert @admin.reload.active?
+  end
+
+  test "admin no puede cambiar rol ni desactivar a otro admin" do
+    other_admin = User.create!(
+      name: "Otro Admin",
+      email: "otro_admin_integridad@sportshub.com",
+      password: "password123",
+      role: :admin
+    )
+    login_web(@admin)
+
+    patch admin_user_path(other_admin), params: { user: { role: "reception", sports_complex_id: @complex_a.id } }
+    assert_response :unprocessable_entity
+    assert other_admin.reload.admin?
+
+    patch deactivate_admin_user_path(other_admin)
+    assert_redirected_to admin_users_path
+    assert other_admin.reload.active?
   end
 
   test "usuario client autenticado recibe 403 al intentar activate y deactivate" do
@@ -501,21 +565,17 @@ class EconomicIntegrityAndUsersTest < ActionDispatch::IntegrationTest
       active: false
     )
 
-    client_user = @client
-    original_method = ApplicationController.instance_method(:current_user)
-    ApplicationController.define_method(:current_user) { client_user }
+    client_session = open_session
+    client_session.post login_path, params: { email: @client.email, password: "password123" }
+    client_session.assert_redirected_to login_path
 
-    begin
-      patch deactivate_admin_user_path(@reception_a)
-      assert_response :forbidden
-      assert @reception_a.reload.active?
+    client_session.patch deactivate_admin_user_path(@reception_a)
+    client_session.assert_response :forbidden
+    assert @reception_a.reload.active?
 
-      patch activate_admin_user_path(inactive_client)
-      assert_response :forbidden
-      assert_not inactive_client.reload.active?
-    ensure
-      ApplicationController.define_method(:current_user, original_method)
-    end
+    client_session.patch activate_admin_user_path(inactive_client)
+    client_session.assert_response :forbidden
+    assert_not inactive_client.reload.active?
   end
 
   test "no se puede eliminar fisicamente un usuario con reservas, pagos o auditoria asociados" do

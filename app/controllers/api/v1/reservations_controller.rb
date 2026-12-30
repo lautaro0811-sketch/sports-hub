@@ -1,6 +1,8 @@
 module Api
   module V1
     class ReservationsController < BaseController
+      before_action -> { require_role!(:client) }
+
       def index
         @reservations = current_user.reservations
                                     .includes(court: :sports_complex)
@@ -18,30 +20,47 @@ module Api
       end
 
       def create
-        @reservation = current_user.reservations.build(reservation_params)
-        @reservation.created_by_user = current_user
+        Reservations::ConcurrencyRetry.with_retry do
+          Reservations::ImmediateTransaction.with_immediate do
+            @reservation = current_user.reservations.build(reservation_params)
+            @reservation.created_by_user = current_user
 
-        if @reservation.save
-          ReservationMailer.confirmation_email(@reservation).deliver_later
-
-          render json: reservation_payload(@reservation, include_court: false), status: :created
-        else
-          render json: { errors: @reservation.errors.full_messages }, status: :unprocessable_entity
+            if @reservation.save
+              ReservationMailer.confirmation_email(@reservation).deliver_later
+              render json: reservation_payload(@reservation, include_court: false), status: :created
+            else
+              render json: { errors: @reservation.errors.full_messages }, status: :unprocessable_entity
+            end
+          end
         end
+      rescue Reservations::ConcurrencyConflict
+        render json: { error: "La reserva no pudo confirmarse por concurrencia. Intentá nuevamente." },
+               status: :unprocessable_entity
+      rescue ActiveRecord::StatementInvalid => e
+        overlap = Reservations::OverlapConflict.from_statement(e)
+        raise unless overlap
+
+        render json: { errors: [ overlap.message ] }, status: :unprocessable_entity
       end
 
       def destroy
         @reservation = current_user.reservations.find(params[:id])
+        result = Reservations::CancelService.new(
+          reservation: @reservation,
+          actor: current_user
+        ).call
 
-        if @reservation.cancel!(cancelled_by: current_user)
-          ReservationMailer.cancellation_email(@reservation).deliver_later
-
+        if result.success?
           render json: {
             message: "Reserva cancelada exitosamente",
             reservation: reservation_payload(@reservation, include_court: false)
           }, status: :ok
         else
-          render json: { errors: @reservation.errors.full_messages }, status: :unprocessable_entity
+          if result.status == :unprocessable_entity
+            render json: { errors: [ result.error ] }, status: result.status
+          else
+            render json: { error: result.error }, status: result.status
+          end
         end
       rescue ActiveRecord::RecordNotFound
         render json: { error: "Reserva no encontrada o no autorizada" }, status: :not_found

@@ -11,8 +11,9 @@ module Api
         token = extract_token_from_header
         decoded = JsonWebToken.decode(token) if token
         user = User.find_by(id: decoded[:user_id]) if decoded
+        token_version = decoded[:token_version] if decoded
 
-        if user&.active?
+        if user&.active? && token_version.present? && token_version.to_i == user.token_version
           @current_user = user
         else
           render json: { error: "No autorizado. Token inválido, ausente o cuenta desactivada." }, status: :unauthorized

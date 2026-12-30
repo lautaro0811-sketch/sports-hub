@@ -24,7 +24,7 @@ class User < ApplicationRecord
   end
 
   def deactivate!
-    update!(active: false)
+    update!(active: false, token_version: token_version + 1)
   end
 
   def activate!
